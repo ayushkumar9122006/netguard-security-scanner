@@ -13,6 +13,7 @@ os.environ["NETGUARD_DATA_DIR"] = _TEST_DATA_DIR
 os.environ["NETGUARD_SESSION_SECRET"] = "test-secret-not-for-production"
 
 import pytest  # noqa: E402  (must come after the env vars above are set)
+import requests  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
@@ -26,6 +27,15 @@ def _initialize_test_database():
     db.init_db()
     seed_if_empty()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _block_live_nvd(monkeypatch):
+    """Keep tests offline: live NVD results change over time and vary by network."""
+    def _offline(*args, **kwargs):
+        raise requests.ConnectionError("NVD lookups are disabled in tests")
+
+    monkeypatch.setattr("app.cve_lookup.requests.get", _offline)
 
 
 @pytest.fixture()

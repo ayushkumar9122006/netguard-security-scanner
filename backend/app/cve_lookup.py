@@ -218,6 +218,22 @@ def _cve_affects(cve: dict, name: str, version: str) -> bool:
     return False
 
 
+def _cvss_rating(metrics: dict) -> tuple:
+    """
+    Return (severity, score) from a CVE's CVSS metrics. NVD's own ("Primary")
+    rating is preferred. A CVE with no rating is "UNRATED", not a guess.
+    """
+    for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40", "cvssMetricV2"):
+        ratings = metrics.get(key)
+        if ratings:
+            rating = next((r for r in ratings if r.get("type") == "Primary"), ratings[0])
+            data = rating.get("cvssData", {})
+            # CVSS v3 and v4 keep the severity inside cvssData, v2 beside it.
+            severity = data.get("baseSeverity") or rating.get("baseSeverity") or "UNRATED"
+            return severity.upper(), data.get("baseScore")
+    return "UNRATED", None
+
+
 def _query_nvd(version: str) -> list:
     """Best-effort live NVD lookup. Returns [] on any failure (never raises)."""
     software = _split_software(version)
@@ -244,15 +260,7 @@ def _query_nvd(version: str) -> list:
                 continue
             descriptions = cve.get("descriptions", [])
             description = next((d["value"] for d in descriptions if d.get("lang") == "en"), None)
-            metrics = cve.get("metrics", {})
-            cvss_score = None
-            severity = "MEDIUM"
-            for metric_key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
-                if metric_key in metrics and metrics[metric_key]:
-                    cvss_data = metrics[metric_key][0].get("cvssData", {})
-                    cvss_score = cvss_data.get("baseScore")
-                    severity = metrics[metric_key][0].get("baseSeverity", severity)
-                    break
+            severity, cvss_score = _cvss_rating(cve.get("metrics", {}))
             results.append({
                 "cve_id": cve_id,
                 "description": description,

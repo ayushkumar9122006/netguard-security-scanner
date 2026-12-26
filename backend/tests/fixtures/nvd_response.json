@@ -13,8 +13,19 @@
     "metrics": {
      "cvssMetricV31": [
       {
+       "type": "Primary",
        "cvssData": {
-        "baseScore": 6.5
+        "version": "3.1",
+        "baseScore": 6.5,
+        "baseSeverity": "MEDIUM"
+       }
+      },
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "baseScore": 6.5,
+        "baseSeverity": "MEDIUM"
        }
       }
      ]
@@ -61,8 +72,19 @@
     "metrics": {
      "cvssMetricV31": [
       {
+       "type": "Primary",
        "cvssData": {
-        "baseScore": 9.8
+        "version": "3.1",
+        "baseScore": 9.8,
+        "baseSeverity": "CRITICAL"
+       }
+      },
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "baseScore": 9.8,
+        "baseSeverity": "CRITICAL"
        }
       }
      ]
@@ -125,7 +147,28 @@
     "metrics": {
      "cvssMetricV31": [
       {
+       "type": "Primary",
        "cvssData": {
+        "version": "3.1",
+        "baseScore": 10.0,
+        "baseSeverity": "CRITICAL"
+       }
+      },
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "baseScore": 10.0,
+        "baseSeverity": "CRITICAL"
+       }
+      }
+     ],
+     "cvssMetricV2": [
+      {
+       "type": "Primary",
+       "baseSeverity": "HIGH",
+       "cvssData": {
+        "version": "2.0",
         "baseScore": 10.0
        }
       }
@@ -189,8 +232,19 @@
     "metrics": {
      "cvssMetricV31": [
       {
+       "type": "Secondary",
        "cvssData": {
-        "baseScore": 3.3
+        "version": "3.1",
+        "baseScore": 3.3,
+        "baseSeverity": "LOW"
+       }
+      },
+      {
+       "type": "Primary",
+       "cvssData": {
+        "version": "3.1",
+        "baseScore": 3.3,
+        "baseSeverity": "LOW"
        }
       }
      ]
@@ -244,8 +298,19 @@
     "metrics": {
      "cvssMetricV31": [
       {
+       "type": "Primary",
        "cvssData": {
-        "baseScore": 7.5
+        "version": "3.1",
+        "baseScore": 7.5,
+        "baseSeverity": "HIGH"
+       }
+      },
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "baseScore": 7.5,
+        "baseSeverity": "HIGH"
        }
       }
      ]
@@ -279,7 +344,28 @@
       "value": "lighttpd before 1.4.54 has a signed integer overflow, which might allow remote attackers to cause a denial of service (application crash) or possibly have unspecified other impact via a malicious HTTP GET request, as demonstrated by mishandling of /%2F? in burl_normalize_2F_to_slash_fix in burl.c. NOTE: The developer states \"The feature which can be abused to cause the crash is a new feature in lighttpd 1.4.50, and is not enabled by default. It must be explicitly configured in the config file (e.g. lighttpd.conf). Certain input will trigger an abort() in lighttpd when that feature is enabled. lighttpd detects the underflow or realloc() will fail (in both 32-bit and 64-bit executables), also detected in lighttpd. Either triggers an explicit abort() by lighttpd. This is not exploitable beyond triggering the explicit abort() with subsequent application exit."
      }
     ],
-    "metrics": {},
+    "metrics": {
+     "cvssMetricV30": [
+      {
+       "type": "Primary",
+       "cvssData": {
+        "version": "3.0",
+        "baseScore": 9.8,
+        "baseSeverity": "CRITICAL"
+       }
+      }
+     ],
+     "cvssMetricV2": [
+      {
+       "type": "Primary",
+       "baseSeverity": "HIGH",
+       "cvssData": {
+        "version": "2.0",
+        "baseScore": 7.5
+       }
+      }
+     ]
+    },
     "configurations": [
      {
       "nodes": [

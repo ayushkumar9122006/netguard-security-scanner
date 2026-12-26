@@ -135,11 +135,12 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_cve_lookup ON cve_cache(service_name, service_version);
             """
         )
-        # Version 1: CVE matching became stricter, so drop results cached by the
-        # old rules once. They are looked up again when a host is next opened.
-        if conn.execute("PRAGMA user_version").fetchone()["user_version"] < 1:
+        # CVE results cached by older rules are dropped once, then looked up again
+        # when a host is next opened. Version 1: stricter matching. Version 2:
+        # correct severity.
+        if conn.execute("PRAGMA user_version").fetchone()["user_version"] < 2:
             conn.execute("DELETE FROM cve_cache")
-            conn.execute("PRAGMA user_version = 1")
+            conn.execute("PRAGMA user_version = 2")
 
 
 def now_iso() -> str:

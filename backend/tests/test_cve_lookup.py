@@ -162,13 +162,40 @@ def test_version_ordering():
     assert sorted(reversed(ordered), key=_version_key) == ordered
 
 
-def test_old_cached_matches_are_cleared_once():
+@pytest.mark.parametrize("version, expected", [
+    ("OpenSSH 9.2", ("CRITICAL", 9.8)),
+    ("dnsmasq 2.85", ("HIGH", 7.5)),
+    ("Redis 7.0.11", ("LOW", 3.3)),
+    ("lighttpd 1.4.53", ("CRITICAL", 9.8)),  # CVSS v3.0
+])
+def test_nvd_severity_matches_the_published_rating(nvd, version, expected):
+    # Regression: every CVSS v3 result was labelled MEDIUM.
+    (match,) = _query_nvd(version)
+    assert (match["severity"], match["cvss_score"]) == expected
+
+
+def _rating(severity, score, **extra):
+    return {"cvssData": {"baseSeverity": severity, "baseScore": score}, **extra}
+
+
+@pytest.mark.parametrize("metrics, expected", [
+    ({"cvssMetricV2": [{"baseSeverity": "HIGH", "cvssData": {"baseScore": 7.5}}]}, ("HIGH", 7.5)),
+    ({"cvssMetricV40": [_rating("CRITICAL", 9.4, type="Secondary")]}, ("CRITICAL", 9.4)),
+    ({"cvssMetricV31": [_rating("LOW", 3.1, type="Secondary"), _rating("HIGH", 8.1, type="Primary")]}, ("HIGH", 8.1)),
+    ({}, ("UNRATED", None)),
+])
+def test_cvss_rating_sources(metrics, expected):
+    assert cve_lookup._cvss_rating(metrics) == expected
+
+
+@pytest.mark.parametrize("old_version", [0, 1])
+def test_old_cached_matches_are_cleared_once(old_version):
     false_match = {"cve_id": "CVE-2025-30422", "severity": "MEDIUM", "source": "nvd"}
     db.cache_cve("airplay", "AirPlay", false_match)
-    db.init_db()  # already on version 1: cache is kept
+    db.init_db()  # already up to date: cache is kept
     assert db.get_cached_cves("airplay", "AirPlay")
 
     with db.get_conn() as conn:
-        conn.execute("PRAGMA user_version = 0")  # a database from before the change
+        conn.execute(f"PRAGMA user_version = {old_version}")  # a database from before the change
     db.init_db()
     assert not db.get_cached_cves("airplay", "AirPlay")

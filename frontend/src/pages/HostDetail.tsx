@@ -12,6 +12,7 @@ const SEVERITY_COLORS: Record<string, string> = {
   MEDIUM: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/10',
   HIGH: 'text-orange-600 dark:text-orange-400 bg-orange-100 dark:bg-orange-500/10',
   CRITICAL: 'text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-500/10',
+  UNRATED: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
 }
 
 export default function HostDetail() {
@@ -191,7 +192,7 @@ export default function HostDetail() {
                 <div className="space-y-2">
                   {finding.cves.map((cve) => (
                     <div key={cve.cve_id} className="flex gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-                      <span className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${SEVERITY_COLORS[cve.severity] ?? SEVERITY_COLORS.MEDIUM}`}>
+                      <span className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${SEVERITY_COLORS[cve.severity] ?? SEVERITY_COLORS.UNRATED}`}>
                         {cve.severity}
                       </span>
                       <div>

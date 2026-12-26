@@ -11,7 +11,10 @@ vulnerabilities, using two layers:
 
   2. A **live lookup against the NVD (National Vulnerability Database) REST
      API** (https://services.nvd.nist.gov/rest/json/cves/2.0), used as a
-     best-effort enrichment on top of the offline table. Results are cached
+     best-effort enrichment on top of the offline table. NVD's keyword search
+     only finds CVEs that *mention* the words, so a result is kept only if its
+     affected-product data covers the detected software and version. Software
+     with no detected version is not looked up. Results are cached
      in SQLite (`cve_cache`) so we don't hammer NVD's rate limits on every
      page load. If the network call fails (offline machine, NVD rate limit,
      timeout), we silently fall back to the offline table only - the feature
@@ -21,6 +24,8 @@ This mirrors how a real vulnerability-management tool works: a fast local
 signature check backed by an external, authoritative feed.
 """
 import logging
+import re
+
 import requests
 
 from app import database as db
@@ -29,6 +34,20 @@ logger = logging.getLogger("netguard.cve")
 
 NVD_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 NVD_TIMEOUT_SECONDS = 4
+NVD_RESULTS_PER_PAGE = 50  # candidates to check
+MAX_NVD_MATCHES = 5  # matches to show per service
+
+# Detected software name -> CPE product name, where the two differ.
+CPE_PRODUCT_ALIASES = {
+    "apache httpd": "apache http_server",
+    "microsoft iis httpd": "microsoft internet_information_services",
+}
+
+# Words nmap adds to a product name that do not identify the product.
+GENERIC_NAME_WORDS = {
+    "httpd", "smbd", "sshd", "ftpd", "telnetd", "server", "service", "daemon",
+    "db", "key", "value", "store",
+}
 
 # ---------------------------------------------------------------------------
 # Offline fallback table: (service_name_lower, version_prefix) -> [CVEs]
@@ -100,22 +119,117 @@ def _offline_matches(service_name: str, version: str) -> list:
         # generic detected name like "ftp" must NOT match the "vsftpd" rule.)
         if svc and svc not in combined:
             continue
-        if ver_prefix and ver_prefix not in combined:
+        # The version must start with the prefix: "3." must match "samba 3.6"
+        # but not "samba 4.3.1".
+        if ver_prefix and not re.search(rf"(?<![\w.]){re.escape(ver_prefix)}", combined):
+            continue
+        # Samba also listens on port 445, but EternalBlue only affects Windows.
+        if svc == "microsoft-ds" and "samba" in combined:
             continue
         for cve in cves:
             matches.append({**cve, "source": "offline"})
     return matches
 
 
-def _query_nvd(service_name: str, version: str) -> list:
+def _split_software(version: str):
+    """
+    Split nmap's "<product> <version>" text, e.g. "OpenSSH 8.9p1 Ubuntu" ->
+    ("openssh", "8.9p1"). Returns None if there is no product or no version.
+    """
+    match = re.match(r"(.*?[a-z].*?)\s+v?(\d[\w.]*)", _normalize(version))
+    return match.groups() if match else None
+
+
+def _version_key(version: str) -> list:
+    """Sortable key: 1.0rc1 < 1.0 == 1.0.0 < 1.0p1 < 1.0.1 < 1.10."""
+    key = []
+    for token in re.findall(r"\d+|[a-z]+", version.lower()):
+        if token.isdigit():
+            key.append((3, int(token), ""))
+        else:
+            while key and key[-1] == (3, 0, ""):  # 1.0rc1 == 1.0.0rc1
+                key.pop()
+            rank = 0 if token in ("alpha", "beta", "rc", "pre", "dev") else 2
+            key.append((rank, 0, token))
+    while key and key[-1] == (3, 0, ""):
+        key.pop()
+    return key + [(1, 0, "")]
+
+
+def _is_same_product(name: str, vendor: str, product: str) -> bool:
+    """True if every word of the detected name is explained by the CPE."""
+    def words(text):
+        return set(re.findall(r"[a-z0-9]+", text))
+
+    name_words = words(CPE_PRODUCT_ALIASES.get(name, name))
+    product_words = words(product)
+    unexplained = name_words - product_words - words(vendor) - GENERIC_NAME_WORDS
+    return bool(product_words) and product_words <= name_words and not unexplained
+
+
+def _cpe_match_covers(cpe_match: dict, name: str, version: str) -> bool:
+    """True if one NVD `cpeMatch` entry covers the detected product and version."""
+    if not cpe_match.get("vulnerable"):
+        return False
+    # cpe:2.3:part:vendor:product:version:update:edition:lang:sw_edition:target_sw:...
+    fields = re.split(r"(?<!\\):", cpe_match.get("criteria", "").lower())
+    if len(fields) < 11:
+        return False
+    vendor, product, cpe_version, update = (f.replace("\\", "") for f in fields[3:7])
+    # A target such as "node.js" or "wordpress" means an add-on, not the service.
+    if fields[10] not in ("*", "-") or not _is_same_product(name, vendor, product):
+        return False
+
+    detected = _version_key(version)
+    if cpe_version == "-":
+        return False
+    if cpe_version != "*":
+        if update == "*":  # any patch level of this version
+            detected = _version_key(re.match(r"[\d.]+", version).group())
+        elif update != "-":
+            cpe_version += update
+        return detected == _version_key(cpe_version)
+
+    limits = (
+        ("versionStartIncluding", lambda limit: detected >= limit),
+        ("versionStartExcluding", lambda limit: detected > limit),
+        ("versionEndIncluding", lambda limit: detected <= limit),
+        ("versionEndExcluding", lambda limit: detected < limit),
+    )
+    return all(ok(_version_key(cpe_match[k])) for k, ok in limits if cpe_match.get(k))
+
+
+def _cve_affects(cve: dict, name: str, version: str) -> bool:
+    """
+    True if NVD lists the detected product and version as affected. CVEs that
+    also need a second condition (e.g. a specific OS) are skipped, because a
+    port scan cannot confirm it.
+    """
+    if cve.get("vulnStatus") == "Rejected":
+        return False
+    for config in cve.get("configurations", []):
+        if config.get("operator") == "AND" or config.get("negate"):
+            continue
+        for node in config.get("nodes", []):
+            if node.get("operator") == "AND" or node.get("negate"):
+                continue
+            if any(_cpe_match_covers(m, name, version) for m in node.get("cpeMatch", [])):
+                return True
+    return False
+
+
+def _query_nvd(version: str) -> list:
     """Best-effort live NVD lookup. Returns [] on any failure (never raises)."""
-    keyword = f"{service_name} {version}".strip()
-    if not keyword:
+    software = _split_software(version)
+    if not software:
         return []
+    name, number = software
+    search_name = CPE_PRODUCT_ALIASES.get(name, name).replace("_", " ")
+    keyword = f"{search_name} {number}"
     try:
         resp = requests.get(
             NVD_API_URL,
-            params={"keywordSearch": keyword, "resultsPerPage": 5},
+            params={"keywordSearch": keyword, "resultsPerPage": NVD_RESULTS_PER_PAGE},
             timeout=NVD_TIMEOUT_SECONDS,
             headers={"User-Agent": "NetGuard-Scanner/1.0"},
         )
@@ -123,10 +237,10 @@ def _query_nvd(service_name: str, version: str) -> list:
             return []
         data = resp.json()
         results = []
-        for item in data.get("vulnerabilities", [])[:5]:
+        for item in data.get("vulnerabilities", []):
             cve = item.get("cve", {})
             cve_id = cve.get("id")
-            if not cve_id:
+            if not cve_id or not _cve_affects(cve, name, number):
                 continue
             descriptions = cve.get("descriptions", [])
             description = next((d["value"] for d in descriptions if d.get("lang") == "en"), None)
@@ -146,6 +260,8 @@ def _query_nvd(service_name: str, version: str) -> list:
                 "cvss_score": cvss_score,
                 "source": "nvd",
             })
+            if len(results) == MAX_NVD_MATCHES:
+                break
         return results
     except Exception as exc:
         # Network unavailable, rate-limited, malformed response, etc.
@@ -178,7 +294,7 @@ def get_cves_for_service(service_name: str, version: str) -> list:
     # match, to keep host-detail page loads fast and avoid unnecessary
     # external calls once we have high-confidence local data.
     if not matches:
-        matches = _query_nvd(service_name, version)
+        matches = _query_nvd(version)
 
     for cve in matches:
         db.cache_cve(_normalize(service_name), cache_key_version, cve)

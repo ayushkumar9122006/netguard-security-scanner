@@ -4,13 +4,10 @@ A full-stack network discovery and security assessment platform: host discovery,
 enumeration, OS fingerprinting, SNMP polling, VLAN-aware topology, CVE correlation, automated risk
 scoring, and PDF/CSV/JSON reporting — wrapped in a modern, dark-mode dashboard.
 
-![CI](https://github.com/ayushkumar9122006/netguard/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/ayushkumar9122006/netguard-security-scanner/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![React](https://img.shields.io/badge/react-18-61dafb)
 ![License](https://img.shields.io/badge/license-MIT-green)
-
-> **Note:** the CI badge above assumes this repo is pushed to
-> `github.com/ayushkumar9122006/netguard` — update the URL if you push it under a different name.
 
 ---
 
